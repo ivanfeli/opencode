@@ -9,6 +9,8 @@ use rune::{Color, El, Shadow, Theme};
 use rune_kit::{Kit, ScrollBarStyle};
 use rune_kit::syntax::SyntaxTheme;
 
+use crate::themes::parse_theme_value;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Pal {
     pub dark: bool,
@@ -111,6 +113,10 @@ pub struct Pal {
     /// Every theme's code colours, the default's included: replies' code blocks, as
     /// Desktop's `markdown.worker.ts` colours them.
     pub syntax: Code,
+    pub markdown_heading: Option<Color>,
+    pub markdown_strong: Option<Color>,
+    pub markdown_quote: Option<Color>,
+    pub markdown_code: Option<Color>,
     /// `text-text-accent-hover`: a link under the pointer.
     pub accent_hover: Color,
     /// Desktop's code block fill: the v1 `background-stronger` (`.highlights`).
@@ -408,20 +414,6 @@ pub fn token(dark: bool, name: &str) -> Option<Color> {
     })
 }
 
-/// Parses a theme [`serde_json::Value`] via [`Theme::from_json`], rejecting non-ASCII `#...`
-/// tokens so older `rune-core::color::hex` slices on 3-byte UTF-8 sequences can never panic on
-/// corrupt themes.
-pub(crate) fn parse_theme_value(v: &serde_json::Value, dark: bool) -> Result<Theme, String> {
-    for section in ["palette", if dark { "dark" } else { "light" }] {
-        if let Some(obj) = v.get(section).and_then(serde_json::Value::as_object)
-            && let Some((k, _)) = obj.iter().find(|(_, val)| val.as_str().is_some_and(|s| s.starts_with('#') && !s.is_ascii()))
-        {
-            return Err(format!("theme: non-ASCII hex value for {section}.{k}"));
-        }
-    }
-    Theme::from_json(&v.to_string(), dark)
-}
-
 fn default_theme(dark: bool) -> Option<Theme> {
     crate::themes::value_for_mode(0, dark)
         .and_then(|v| parse_theme_value(&v, dark).ok())
@@ -522,6 +514,10 @@ fn build(theme: usize, generation: u64, dark: bool, raised: bool, readable: bool
             weak: c("text-weak"), hover: c("surface-raised-base-hover"), icon: c("icon-base"),
         },
         code: themed.then_some(syntax), syntax,
+        markdown_heading: t.try_color("markdown-heading"),
+        markdown_strong: t.try_color("markdown-strong"),
+        markdown_quote: t.try_color("markdown-quote"),
+        markdown_code: t.try_color("markdown-code"),
         // Resolved `oc-2` `--text-base` / `--text-weak` / `--icon-warning-base` (`oc-2.json:20-21,273-274`, `theme/resolve.ts:17,327`).
         v1_text_base: oc2("text-text-muted", "#a0a0a0", "#6f6f6f"),
         v1_text_weak: oc2("text-text-faint", "#707070", "#8f8f8f"),

@@ -9,6 +9,8 @@ use rune_theme_opencode::icons as ic;
 
 use crate::palette::Pal;
 
+pub use crate::one_line::{collapse_inline_whitespace, is_line_break, single_line_title};
+
 pub const INSTANT: Anim = Anim::INSTANT;
 /// Hover-revealed controls appear and hide immediately rather than fading opacity on pointer hover.
 pub const HOVER_FADE: Anim = Anim::INSTANT;
@@ -500,7 +502,7 @@ pub fn markdown_style(p: &Pal, color: Color, width: f32) -> MarkdownStyle {
         .plain_code_text(p.muted)
         .shell_code(p.code_bg, p.border_muted, p.text)
         // `border-inline-start: 0.5px solid border-base`, `padding-inline-start: 0.5rem`, `text-muted`.
-        .quote(p.border, 0.5, 8.0, p.muted)
+        .quote(p.border, 0.5, 8.0, p.markdown_quote.unwrap_or(p.muted))
         // A `---` divider: a 0.5 pt hairline in the subtlest border, 20 pt either side, so a
         // heading after it keeps its own top margin (collapsed to the larger of the two).
         .rule(p.border_muted)
@@ -516,7 +518,7 @@ pub fn markdown_style(p: &Pal, color: Color, width: f32) -> MarkdownStyle {
         .text_width(width)
         .wide_fade(0.0)
         .table_scroll_bar(p.border_muted, p.q.border_strong);
-    let md = apply_table_look(md, p, k)
+    let mut md = apply_table_look(md, p, k)
         .link_icons(14.0, 4.0)
         .code_block_font(CODE)
         .selection(p.timeline_selection)
@@ -526,6 +528,15 @@ pub fn markdown_style(p: &Pal, color: Color, width: f32) -> MarkdownStyle {
         // `diagram::frame`), and it still opens full size to be read whole.
         .diagram_min_scale(DIAGRAM_MIN_SCALE)
         .syntax_theme(p.syntax.syntax(rune_kit::syntax::SyntaxTheme::from_kit(k), p.diff_add, p.diff_del));
+    if let Some(color) = p.markdown_heading {
+        md = md.heading_color(color);
+    }
+    if let Some(color) = p.markdown_strong {
+        md = md.strong_color(color);
+    }
+    if let Some(color) = p.markdown_code {
+        md = md.inline_code_text(color);
+    }
     if readable {
         md.strong_weight(600.0)
             .prose_width(width.min(560.0))
@@ -750,47 +761,4 @@ pub fn eased_fade(bg: Color) -> [(f32, Color); 16] {
 /// `t` as the locale's date formats read it.
 pub fn moment(t: LocalTime) -> opencode_i18n::date::Moment {
     opencode_i18n::date::Moment { year: t.year, month: t.month, day: t.day, hour: t.hour, minute: t.minute, offset: t.offset }
-}
-
-/// Line-break characters that split a text run onto multiple lines in Parley / Unicode UAX #14.
-pub fn is_line_break(c: char) -> bool {
-    matches!(c, '\n' | '\r' | '\u{000B}' | '\u{000C}' | '\u{0085}' | '\u{2028}' | '\u{2029}')
-}
-
-fn is_non_space_ws(c: char) -> bool {
-    is_line_break(c) || (c.is_whitespace() && c != ' ')
-}
-
-/// Collapses runs of whitespace (tabs, line breaks, repeated spaces) into single spaces.
-pub fn collapse_inline_whitespace(s: &str) -> String {
-    if !s.contains(is_non_space_ws) && !s.contains("  ") {
-        return s.to_owned();
-    }
-    let mut out = String::with_capacity(s.len());
-    let mut in_space = false;
-    for ch in s.chars() {
-        if is_line_break(ch) || ch.is_whitespace() {
-            if !in_space {
-                out.push(' ');
-                in_space = true;
-            }
-        } else {
-            out.push(ch);
-            in_space = false;
-        }
-    }
-    out
-}
-
-/// Normalizes a display title onto a single line: trims outer whitespace, collapses any embedded
-/// line breaks or non-space whitespace to single spaces, and falls back to `fallback` when blank.
-pub fn single_line_title<'a>(raw: &'a str, fallback: &'a str) -> std::borrow::Cow<'a, str> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        std::borrow::Cow::Borrowed(fallback)
-    } else if trimmed.contains(is_non_space_ws) {
-        std::borrow::Cow::Owned(collapse_inline_whitespace(trimmed))
-    } else {
-        std::borrow::Cow::Borrowed(trimmed)
-    }
 }

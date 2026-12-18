@@ -13,6 +13,7 @@ use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 
+use rune::Theme;
 use serde_json::{Map, Value};
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -528,6 +529,20 @@ pub(crate) fn base_theme_value() -> Option<&'static Value> {
     BASE_THEME.get_or_init(|| serde_json::from_str(crate::palette::THEME).ok()).as_ref()
 }
 
+/// Parses a theme [`Value`] via [`Theme::from_json`], rejecting non-ASCII `#...`
+/// tokens so older `rune-core::color::hex` slices on 3-byte UTF-8 sequences can never panic on
+/// corrupt themes.
+pub(crate) fn parse_theme_value(v: &Value, dark: bool) -> Result<Theme, String> {
+    for section in ["palette", if dark { "dark" } else { "light" }] {
+        if let Some(obj) = v.get(section).and_then(Value::as_object)
+            && let Some((k, _)) = obj.iter().find(|(_, val)| val.as_str().is_some_and(|s| s.starts_with('#') && !s.is_ascii()))
+        {
+            return Err(format!("theme: non-ASCII hex value for {section}.{k}"));
+        }
+    }
+    Theme::from_json(&v.to_string(), dark)
+}
+
 fn overlay_base(i: usize, base: &Map<String, Value>, mode: Option<bool>) -> Option<Value> {
     let list = all();
     let t = list.get(i)?;
@@ -611,7 +626,7 @@ pub fn contrast(c: &rune::SystemContrast) -> &'static str {
     names.sort_unstable();
     names.dedup();
     let mode = |dark: bool| -> Map<String, Value> {
-        let Ok(t) = crate::palette::parse_theme_value(&base, dark) else { return Map::new() };
+        let Ok(t) = parse_theme_value(&base, dark) else { return Map::new() };
         let (bg, fg) = (t.try_color("background-bg-base").unwrap_or(c.window), t.try_color("text-text-base").unwrap_or(c.text));
         names.iter().filter_map(|n| t.try_color(n).map(|col| (n.clone(), Value::String(forced(n, col, bg, fg, c).hex())))).collect()
     };
